@@ -9,7 +9,8 @@ namespace Umbrace.Totp;
 /// <para>
 /// This class is thread-safe. All configuration is immutable after construction.
 /// The secret must be the raw key bytes; Base32 decoding (as used by authenticator apps)
-/// is the caller's responsibility.
+/// is the caller's responsibility. Every method that takes a secret throws
+/// <see cref="ArgumentException"/> when it is empty, because an empty HMAC key is public.
 /// </para>
 /// <para>
 /// HOTP uses a monotonically increasing counter, unlike TOTP which derives the counter
@@ -30,6 +31,13 @@ public sealed class HotpGenerator
     /// counter desynchronisation between client and server.
     /// </summary>
     public const int DefaultLookahead = 5;
+
+    /// <summary>
+    /// The largest lookahead accepted by <see cref="ValidateCode"/>. Each additional step costs
+    /// one HMAC computation and increases the chance of a guessed code being accepted, so
+    /// unbounded windows would allow both brute-force amplification and denial of service.
+    /// </summary>
+    public const int MaxLookahead = 100;
 
     private readonly HotpOptions _options;
 
@@ -140,7 +148,8 @@ public sealed class HotpGenerator
     /// </summary>
     /// <param name="secret">The raw shared secret bytes.</param>
     /// <param name="code">
-    /// The code to validate. Must be numeric and have length equal to <see cref="HotpOptions.Digits"/>.
+    /// The code to validate. Must consist of exactly <see cref="HotpOptions.Digits"/> ASCII digits;
+    /// any other input (including whitespace or a sign) is rejected as invalid.
     /// </param>
     /// <param name="expectedCounter">
     /// The lowest counter value to check. This is typically the next unused counter value
@@ -148,8 +157,8 @@ public sealed class HotpGenerator
     /// </param>
     /// <param name="lookahead">
     /// The number of additional counter steps to check beyond <paramref name="expectedCounter"/>,
-    /// to accommodate counter desynchronisation. Must be non-negative.
-    /// The code is checked for counter values
+    /// to accommodate counter desynchronisation. Must be between 0 and
+    /// <see cref="MaxLookahead"/> (inclusive). The code is checked for counter values
     /// <c>[expectedCounter, expectedCounter + lookahead]</c> (inclusive).
     /// RFC 4226 Section 7.4 recommends a value of <see cref="DefaultLookahead"/> (5).
     /// </param>
@@ -159,7 +168,10 @@ public sealed class HotpGenerator
     /// must be persisted as the new <paramref name="expectedCounter"/> for the next call.
     /// </returns>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// Thrown when <paramref name="lookahead"/> is negative.
+    /// Thrown when <paramref name="lookahead"/> is negative or greater than <see cref="MaxLookahead"/>.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// Thrown when <paramref name="secret"/> is empty.
     /// </exception>
     public HotpValidationResult ValidateCode(
         ReadOnlySpan<byte> secret,
@@ -167,9 +179,11 @@ public sealed class HotpGenerator
         long expectedCounter,
         int lookahead = 0)
     {
+        HotpComputer.ThrowIfEmptySecret(secret);
         ArgumentOutOfRangeException.ThrowIfNegative(lookahead);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(lookahead, MaxLookahead);
 
-        if (code.Length != _options.Digits || !int.TryParse(code, out int codeValue))
+        if (!HotpComputer.TryParseCode(code, _options.Digits, out int codeValue))
             return default;
 
         int modulus = Pow10[_options.Digits];
