@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.0](https://github.com/mgpreston/umbrace-totp/compare/v1.0.0...v2.0.0) (2026-12-21)
+
+
+### ⚠ BREAKING CHANGES
+
+* Every TotpGenerator and HotpGenerator method that computes or validates a code now throws ArgumentException for an empty secret. A lookahead above HotpGenerator.MaxLookahead, or a ValidationWindow LookBehind/LookAhead above ValidationWindow.MaxSteps, now throws ArgumentOutOfRangeException.
+
+### Bug Fixes
+
+* harden OTP validation input handling ([ddbe6b7](https://github.com/mgpreston/umbrace-totp/commit/ddbe6b76b5dad7755f2f263e5f629d414946bb3c))
+
 ## [1.0.0](https://github.com/mgpreston/umbrace-totp/compare/v0.1.3...v1.0.0) (2026-03-22)
 
 
