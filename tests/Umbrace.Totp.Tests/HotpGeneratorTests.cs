@@ -93,10 +93,13 @@ public class HotpGeneratorTests
     }
 
     [Test]
-    public async Task ValidateCode_ThrowsForNegativeLookahead()
+    [Arguments(-1)]
+    [Arguments(HotpGenerator.MaxLookahead + 1)]
+    [Arguments(int.MaxValue)]
+    public async Task ValidateCode_ThrowsForOutOfRangeLookahead(int lookahead)
     {
         var gen = new HotpGenerator();
-        await Assert.That(() => gen.ValidateCode(Secret, "755224", 0, lookahead: -1))
+        await Assert.That(() => gen.ValidateCode(Secret, "755224", 0, lookahead))
             .ThrowsExactly<ArgumentOutOfRangeException>();
     }
 
@@ -240,6 +243,60 @@ public class HotpGeneratorTests
     {
         var gen = new HotpGenerator();
         await Assert.That(gen.ValidateCode(Secret, "abc123", 0).IsValid).IsFalse();
+    }
+
+    [Test]
+    [Arguments(" {0}")]
+    [Arguments("{0} ")]
+    [Arguments("\t{0}")]
+    [Arguments("+{0}")]
+    [Arguments("{0}\0")]
+    public async Task ValidateCode_RejectsNonDigitRepresentationsOfValidCode(string format)
+    {
+        // Find a counter whose code has a leading zero, so dropping that zero and adding
+        // whitespace or a sign keeps the length while still parsing to the same integer.
+        var gen = new HotpGenerator();
+        long counter = 0;
+        string code;
+        while (!(code = gen.GenerateCode(Secret, counter)).StartsWith('0'))
+            counter++;
+
+        string variant = string.Format(format, code[1..]);
+
+        await Assert.That(gen.ValidateCode(Secret, code, counter).IsValid).IsTrue();
+        await Assert.That(gen.ValidateCode(Secret, variant, counter).IsValid).IsFalse();
+    }
+
+    // ── Lookahead bounds ──────────────────────────────────────────────────────
+
+    [Test]
+    public async Task ValidateCode_AcceptsMaxLookahead()
+    {
+        // RFC vector counter=9: "520489"
+        var gen = new HotpGenerator();
+        HotpValidationResult result = gen.ValidateCode(Secret, "520489", 0, HotpGenerator.MaxLookahead);
+        await Assert.That(result.CounterMatched).IsEqualTo(9L);
+    }
+
+    // ── Empty secret ──────────────────────────────────────────────────────────
+
+    [Test]
+    public async Task GenerateCode_ThrowsForEmptySecret()
+    {
+        var gen = new HotpGenerator();
+        await Assert.That(() => gen.GenerateCode([], 0)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => gen.TryGenerateCode([], 0, new char[6], out _)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => gen.TryGenerateCodeUtf8([], 0, new byte[6], out _)).ThrowsExactly<ArgumentException>();
+    }
+
+    [Test]
+    [Arguments("328482")] // the code an empty key actually produces for counter 0
+    [Arguments("not-a-code")]
+    public async Task ValidateCode_ThrowsForEmptySecret(string code)
+    {
+        var gen = new HotpGenerator();
+        await Assert.That(() => gen.ValidateCode([], code, 0))
+            .ThrowsExactly<ArgumentException>();
     }
 
     // ── Invalid algorithm ─────────────────────────────────────────────────────

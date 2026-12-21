@@ -8,7 +8,8 @@ namespace Umbrace.Totp;
 /// <remarks>
 /// This class is thread-safe. All configuration is immutable after construction.
 /// The secret must be the raw key bytes; Base32 decoding (as used by authenticator apps)
-/// is the caller's responsibility.
+/// is the caller's responsibility. Every method that takes a secret throws
+/// <see cref="ArgumentException"/> when it is empty, because an empty HMAC key is public.
 /// </remarks>
 public sealed class TotpGenerator
 {
@@ -167,7 +168,8 @@ public sealed class TotpGenerator
     /// </summary>
     /// <param name="secret">The raw shared secret bytes.</param>
     /// <param name="code">
-    /// The code to validate. Must be numeric and have length equal to <see cref="TotpOptions.Digits"/>.
+    /// The code to validate. Must consist of exactly <see cref="TotpOptions.Digits"/> ASCII digits;
+    /// any other input (including whitespace or a sign) is rejected as invalid.
     /// </param>
     /// <param name="window">
     /// The validation window specifying drift tolerance.
@@ -180,12 +182,17 @@ public sealed class TotpGenerator
     /// simple pass/fail checks, and exposes <see cref="ValidationResult.TimeStepMatched"/> and
     /// <see cref="ValidationResult.StepStartedAt"/> for replay-attack prevention.
     /// </returns>
+    /// <exception cref="ArgumentException">
+    /// Thrown when <paramref name="secret"/> is empty.
+    /// </exception>
     public ValidationResult ValidateCode(
         ReadOnlySpan<byte> secret,
         ReadOnlySpan<char> code,
         ValidationWindow window = default)
     {
-        if (code.Length != _options.Digits || !int.TryParse(code, out int codeValue))
+        HotpComputer.ThrowIfEmptySecret(secret);
+
+        if (!HotpComputer.TryParseCode(code, _options.Digits, out int codeValue))
             return default;
 
         long tNow = ComputeTimeStep(_timeProvider.GetUtcNow().ToUnixTimeSeconds());

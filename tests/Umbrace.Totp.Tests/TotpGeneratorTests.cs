@@ -147,17 +147,36 @@ public class TotpGeneratorTests
     // ── ValidationWindow guards ───────────────────────────────────────────────
 
     [Test]
-    public async Task ValidationWindow_ThrowsForNegativeLookBehind()
+    [Arguments(-1)]
+    [Arguments(ValidationWindow.MaxSteps + 1)]
+    [Arguments(int.MaxValue)]
+    public async Task ValidationWindow_ThrowsForOutOfRangeLookBehind(int steps)
     {
-        await Assert.That(() => new ValidationWindow { LookBehind = -1 })
+        await Assert.That(() => new ValidationWindow { LookBehind = steps })
             .ThrowsExactly<ArgumentOutOfRangeException>();
     }
 
     [Test]
-    public async Task ValidationWindow_ThrowsForNegativeLookAhead()
+    [Arguments(-1)]
+    [Arguments(ValidationWindow.MaxSteps + 1)]
+    [Arguments(int.MaxValue)]
+    public async Task ValidationWindow_ThrowsForOutOfRangeLookAhead(int steps)
     {
-        await Assert.That(() => new ValidationWindow { LookAhead = -1 })
+        await Assert.That(() => new ValidationWindow { LookAhead = steps })
             .ThrowsExactly<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
+    public async Task ValidateCode_AcceptsMaxWindow()
+    {
+        var fakeTime = new FakeTimeProvider(DateTimeOffset.FromUnixTimeSeconds(1_000_000));
+        var generator = new TotpGenerator(TotpOptions.Default, fakeTime);
+        string oldCode = generator.GenerateCode(s_secret);
+
+        fakeTime.Advance(TimeSpan.FromSeconds(30 * ValidationWindow.MaxSteps));
+        var window = new ValidationWindow { LookBehind = ValidationWindow.MaxSteps, LookAhead = ValidationWindow.MaxSteps };
+
+        await Assert.That(generator.ValidateCode(s_secret, oldCode, window).IsValid).IsTrue();
     }
 
     // ── Validation — input guards ─────────────────────────────────────────────
@@ -175,6 +194,47 @@ public class TotpGeneratorTests
     {
         var generator = new TotpGenerator();
         await Assert.That(generator.ValidateCode(s_secret, "abc123").IsValid).IsFalse();
+    }
+
+    [Test]
+    [Arguments(" 7081804")]
+    [Arguments("7081804 ")]
+    [Arguments("\t7081804")]
+    [Arguments("+7081804")]
+    [Arguments("7081804\0")]
+    public async Task ValidateCode_RejectsNonDigitRepresentationsOfValidCode(string variant)
+    {
+        // RFC 6238 vector: time=1111111109, SHA-1, 8 digits → "07081804". Each variant has the
+        // right length and parses to the same integer with int.TryParse (even with
+        // NumberStyles.None for the trailing '\0'), but is not all digits.
+        var fakeTime = new FakeTimeProvider(DateTimeOffset.FromUnixTimeSeconds(1111111109));
+        var generator = new TotpGenerator(new TotpOptions { Digits = 8 }, fakeTime);
+
+        await Assert.That(generator.ValidateCode(s_secret, "07081804").IsValid).IsTrue();
+        await Assert.That(generator.ValidateCode(s_secret, variant).IsValid).IsFalse();
+    }
+
+    // ── Empty secret ──────────────────────────────────────────────────────────
+
+    [Test]
+    public async Task GenerateCode_ThrowsForEmptySecret()
+    {
+        var generator = new TotpGenerator();
+        await Assert.That(() => generator.GenerateCode([])).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => generator.GenerateCodeForUnixTime([], 0)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => generator.GenerateCodeForTimeStep([], 0)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => generator.TryGenerateCode([], new char[6], out _)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => generator.TryGenerateCodeUtf8([], new byte[6], out _)).ThrowsExactly<ArgumentException>();
+    }
+
+    [Test]
+    [Arguments("123456")]
+    [Arguments("not-a-code")]
+    public async Task ValidateCode_ThrowsForEmptySecret(string code)
+    {
+        var generator = new TotpGenerator();
+        await Assert.That(() => generator.ValidateCode([], code, ValidationWindow.Default))
+            .ThrowsExactly<ArgumentException>();
     }
 
     // ── GetRemainingSeconds ───────────────────────────────────────────────────

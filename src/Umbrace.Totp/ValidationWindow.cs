@@ -12,29 +12,45 @@ namespace Umbrace.Totp;
 public readonly record struct ValidationWindow
 {
     /// <summary>
-    /// Number of time steps before the current step to accept. Default: 0.
+    /// The largest value accepted for <see cref="LookBehind"/> or <see cref="LookAhead"/>.
+    /// Each additional step costs one HMAC computation and increases the chance of a guessed
+    /// code being accepted, so unbounded windows would allow both brute-force amplification
+    /// and denial of service.
     /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">Thrown when set to a negative value.</exception>
+    public const int MaxSteps = 100;
+
+    /// <summary>
+    /// Number of time steps before the current step to accept. Default: 0.
+    /// Must be between 0 and <see cref="MaxSteps"/> (inclusive).
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown when set to a negative value or a value greater than <see cref="MaxSteps"/>.
+    /// </exception>
     public int LookBehind
     {
         get;
         init
         {
             ArgumentOutOfRangeException.ThrowIfNegative(value, nameof(LookBehind));
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, MaxSteps, nameof(LookBehind));
             field = value;
         }
     }
 
     /// <summary>
     /// Number of time steps after the current step to accept. Default: 0.
+    /// Must be between 0 and <see cref="MaxSteps"/> (inclusive).
     /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">Thrown when set to a negative value.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown when set to a negative value or a value greater than <see cref="MaxSteps"/>.
+    /// </exception>
     public int LookAhead
     {
         get;
         init
         {
             ArgumentOutOfRangeException.ThrowIfNegative(value, nameof(LookAhead));
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, MaxSteps, nameof(LookAhead));
             field = value;
         }
     }

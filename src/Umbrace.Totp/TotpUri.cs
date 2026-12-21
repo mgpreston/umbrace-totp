@@ -1,6 +1,8 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 
+using Umbrace.Totp.Internal;
+
 namespace Umbrace.Totp;
 
 /// <summary>
@@ -54,8 +56,7 @@ public sealed class TotpUri
         int period = 30)
     {
         ArgumentException.ThrowIfNullOrEmpty(accountName);
-        if (secret.IsEmpty)
-            throw new ArgumentException("Secret must not be empty.", nameof(secret));
+        HotpComputer.ThrowIfEmptySecret(secret);
         ArgumentOutOfRangeException.ThrowIfLessThan(digits, 6);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(digits, 8);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(period, 0);
